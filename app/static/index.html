@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Penny Tracker</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: #0f1115;
+    color: #e6e6e6;
+    min-height: 100vh;
+    padding: 1rem 1.5rem 2rem;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+  }
+  h1 { font-size: 1.35rem; font-weight: 600; }
+  .status-line { font-size: 0.85rem; color: #aaa; text-align: right; }
+  .status-line .telegram-off { color: #888; font-size: 0.8rem; }
+  .banner {
+    background: #ff5c5c;
+    color: #fff;
+    padding: 0.75rem 1rem;
+    border-radius: 6px;
+    margin-bottom: 1rem;
+    font-size: 0.9rem;
+  }
+  .card {
+    background: #1a1d24;
+    border-radius: 8px;
+    padding: 1rem;
+    margin-bottom: 1rem;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: flex-start;
+  }
+  label { font-size: 0.85rem; color: #aaa; display: block; margin-bottom: 0.25rem; }
+  select, input[type="number"] {
+    background: #0f1115;
+    color: #e6e6e6;
+    border: 1px solid #333;
+    border-radius: 4px;
+    padding: 0.4rem 0.6rem;
+    font-size: 0.9rem;
+  }
+  .poll-wrap { display: flex; flex-direction: column; gap: 0.35rem; }
+  button {
+    background: #39d98a;
+    color: #0f1115;
+    border: none;
+    border-radius: 4px;
+    padding: 0.5rem 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 0.9rem;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .poll-warning { font-size: 0.75rem; color: #f5b94f; max-width: 320px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+  th {
+    text-align: left;
+    padding: 0.6rem 0.5rem;
+    border-bottom: 1px solid #333;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  th:hover { color: #39d98a; }
+  td { padding: 0.55rem 0.5rem; border-bottom: 1px solid #222; vertical-align: middle; }
+  tr.row-alert { background: rgba(255, 92, 92, 0.18); }
+  tr.row-highlight { background: rgba(245, 185, 79, 0.15); }
+  tr.row-alert.row-highlight { background: rgba(255, 92, 92, 0.22); }
+  .product-cell { display: flex; align-items: center; gap: 0.6rem; }
+  .product-cell img {
+    width: 40px; height: 40px; object-fit: contain;
+    background: #0f1115; border-radius: 4px;
+  }
+  .product-cell a { color: #39d98a; text-decoration: none; }
+  .product-cell a:hover { text-decoration: underline; }
+  .badge-new {
+    display: inline-block;
+    background: #333;
+    color: #aaa;
+    font-size: 0.7rem;
+    padding: 0.1rem 0.35rem;
+    border-radius: 3px;
+    margin-left: 0.25rem;
+  }
+  footer {
+    margin-top: 1.5rem;
+    font-size: 0.8rem;
+    color: #666;
+    text-align: center;
+  }
+  .sort-arrow { font-size: 0.7rem; margin-left: 0.2rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🪙 Penny Tracker — Sainsbury's</h1>
+  <div class="status-line" id="statusLine">Loading…</div>
+</header>
+<div id="banner" class="banner" style="display:none"></div>
+<div class="card controls">
+  <div>
+    <label for="categorySelect">Category</label>
+    <select id="categorySelect"><option value="all">All categories</option></select>
+  </div>
+  <div class="poll-wrap">
+    <label>&nbsp;</label>
+    <button id="pollBtn" type="button">Poll now</button>
+    <p class="poll-warning">⚠️ Manual polls are limited to one per 10 minutes. Aggressive polling can get your IP banned by the retailer.</p>
+  </div>
+  <div>
+    <label for="minDrop">Min drop %</label>
+    <input id="minDrop" type="number" value="0" min="0" step="1">
+  </div>
+</div>
+<div class="card">
+  <table>
+    <thead>
+      <tr>
+        <th data-col="name">Product<span class="sort-arrow"></span></th>
+        <th data-col="category">Category<span class="sort-arrow"></span></th>
+        <th data-col="current_price">Current £<span class="sort-arrow"></span></th>
+        <th data-col="previous_price">Previous £<span class="sort-arrow"></span></th>
+        <th data-col="drop_pct">Drop %<span class="sort-arrow"></span></th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+<footer>Data refreshes automatically every 60 min. This tool is for personal use; respect the retailer's terms.</footer>
+<script>
+let allRows = [];
+let sortCol = 'drop_pct';
+let sortDir = 'desc';
+let cooldownTimer = null;
+
+function fmtPrice(v) {
+  if (v == null) return '—';
+  return '£' + Number(v).toFixed(2);
+}
+
+function relativeTime(iso) {
+  if (!iso) return 'never';
+  const d = new Date(iso);
+  const sec = Math.floor((Date.now() - d.getTime()) / 1000);
+  if (sec < 60) return sec + 's ago';
+  if (sec < 3600) return Math.floor(sec / 60) + 'm ago';
+  if (sec < 86400) return Math.floor(sec / 3600) + 'h ago';
+  return Math.floor(sec / 86400) + 'd ago';
+}
+
+function fmtHHMM(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+async function fetchCategories() {
+  const r = await fetch('/api/categories');
+  const data = await r.json();
+  const sel = document.getElementById('categorySelect');
+  data.categories.forEach(name => {
+    const o = document.createElement('option');
+    o.value = name;
+    o.textContent = name;
+    sel.appendChild(o);
+  });
+}
+
+async function fetchProducts() {
+  const cat = document.getElementById('categorySelect').value;
+  const r = await fetch('/api/products?category=' + encodeURIComponent(cat));
+  const data = await r.json();
+  allRows = data.rows;
+  renderTable();
+}
+
+async function fetchStatus() {
+  const r = await fetch('/api/status');
+  const data = await r.json();
+  const lr = data.last_run;
+  const line = document.getElementById('statusLine');
+  let txt = '';
+  if (lr) {
+    txt = 'Last poll: ' + relativeTime(lr.finished_at || lr.started_at) + ' · ' + lr.status;
+  } else {
+    txt = 'Last poll: never · —';
+  }
+  txt += ' · Next auto poll: ' + fmtHHMM(data.next_auto_poll_at);
+  if (!data.telegram_configured) {
+    txt += ' · <span class="telegram-off">Telegram: off</span>';
+  }
+  line.innerHTML = txt;
+
+  const banner = document.getElementById('banner');
+  if (lr && lr.status === 'blocked') {
+    banner.style.display = 'block';
+    banner.textContent = "Sainsbury's is rate-limiting us. Automatic polling will retry next cycle. Do NOT spam Poll Now.";
+  } else if (lr && lr.status === 'schema_error') {
+    banner.style.display = 'block';
+    banner.textContent = "Sainsbury's changed their API. See README → 'Endpoint changed?'";
+  } else {
+    banner.style.display = 'none';
+  }
+
+  if (data.manual_cooldown_seconds_remaining > 0) {
+    startCooldown(data.manual_cooldown_seconds_remaining);
+  }
+}
+
+function startCooldown(seconds) {
+  const btn = document.getElementById('pollBtn');
+  btn.disabled = true;
+  if (cooldownTimer) clearInterval(cooldownTimer);
+  let left = seconds;
+  function tick() {
+    if (left <= 0) {
+      btn.disabled = false;
+      btn.textContent = 'Poll now';
+      clearInterval(cooldownTimer);
+      cooldownTimer = null;
+      return;
+    }
+    const m = Math.floor(left / 60);
+    const s = left % 60;
+    btn.textContent = 'Available in ' + m + ':' + String(s).padStart(2, '0');
+    left--;
+  }
+  tick();
+  cooldownTimer = setInterval(tick, 1000);
+}
+
+function renderTable() {
+  const minDrop = Number(document.getElementById('minDrop').value) || 0;
+  let rows = allRows.filter(r => r.drop_pct == null || r.drop_pct >= minDrop);
+  rows = [...rows].sort((a, b) => {
+    let av = a[sortCol], bv = b[sortCol];
+    if (sortCol === 'drop_pct') {
+      av = av == null ? -Infinity : av;
+      bv = bv == null ? -Infinity : bv;
+    }
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    if (typeof av === 'string') {
+      const c = av.localeCompare(bv);
+      return sortDir === 'asc' ? c : -c;
+    }
+    return sortDir === 'asc' ? av - bv : bv - av;
+  });
+
+  document.querySelectorAll('th .sort-arrow').forEach(el => { el.textContent = ''; });
+  const th = document.querySelector('th[data-col="' + sortCol + '"] .sort-arrow');
+  if (th) th.textContent = sortDir === 'asc' ? '▲' : '▼';
+
+  const tbody = document.getElementById('tbody');
+  tbody.innerHTML = '';
+  rows.forEach(row => {
+    const tr = document.createElement('tr');
+    if (row.alert) tr.classList.add('row-alert');
+    else if (row.highlight) tr.classList.add('row-highlight');
+
+    const nameTd = document.createElement('td');
+    const cell = document.createElement('div');
+    cell.className = 'product-cell';
+    if (row.image_url) {
+      const img = document.createElement('img');
+      img.src = row.image_url;
+      img.alt = '';
+      cell.appendChild(img);
+    }
+    if (row.url) {
+      const a = document.createElement('a');
+      a.href = row.url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.textContent = row.name;
+      cell.appendChild(a);
+    } else {
+      cell.appendChild(document.createTextNode(row.name));
+    }
+    nameTd.appendChild(cell);
+    tr.appendChild(nameTd);
+
+    const catTd = document.createElement('td');
+    catTd.textContent = row.category;
+    tr.appendChild(catTd);
+
+    const curTd = document.createElement('td');
+    curTd.textContent = fmtPrice(row.current_price);
+    tr.appendChild(curTd);
+
+    const prevTd = document.createElement('td');
+    prevTd.textContent = fmtPrice(row.previous_price);
+    tr.appendChild(prevTd);
+
+    const dropTd = document.createElement('td');
+    if (row.drop_pct == null) {
+      dropTd.innerHTML = '<span class="badge-new">new</span>';
+    } else {
+      dropTd.textContent = row.drop_pct + '%';
+    }
+    tr.appendChild(dropTd);
+
+    tbody.appendChild(tr);
+  });
+}
+
+document.querySelectorAll('th[data-col]').forEach(th => {
+  th.addEventListener('click', () => {
+    const col = th.dataset.col;
+    if (sortCol === col) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+    else { sortCol = col; sortDir = col === 'name' || col === 'category' ? 'asc' : 'desc'; }
+    renderTable();
+  });
+});
+
+document.getElementById('categorySelect').addEventListener('change', fetchProducts);
+document.getElementById('minDrop').addEventListener('input', renderTable);
+
+document.getElementById('pollBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('pollBtn');
+  btn.disabled = true;
+  btn.textContent = 'Polling…';
+  try {
+    const r = await fetch('/api/poll', { method: 'POST' });
+    if (r.status === 429) {
+      const data = await r.json();
+      startCooldown(data.seconds_remaining || 600);
+      return;
+    }
+    await fetchProducts();
+    await fetchStatus();
+    if (!cooldownTimer) {
+      btn.disabled = false;
+      btn.textContent = 'Poll now';
+    }
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = 'Poll now';
+  }
+});
+
+(async () => {
+  await fetchCategories();
+  await fetchProducts();
+  await fetchStatus();
+  setInterval(fetchStatus, 30000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+fastapi==0.115.*
+uvicorn[standard]==0.34.*
+curl_cffi==0.10.*
+apscheduler==3.10.*
+pyyaml==6.0.*

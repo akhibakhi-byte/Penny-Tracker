@@ -1,0 +1,19 @@
+# Each category is a display name plus keyword queries run against the
+# retailer's search API. Add/remove keywords freely; keep lists short —
+# every keyword costs 1-2 HTTP requests per poll.
+retailer: sainsburys
+categories:
+  - name: "Beer, Wine & Spirits"
+    keywords: [whisky, gin, vodka, champagne, prosecco, rum]
+  - name: "Household & Cleaning"
+    keywords: [laundry detergent, dishwasher tablets, fabric softener]
+  - name: "Health & Beauty"
+    keywords: [electric toothbrush, toothbrush heads, razor blades]
+  - name: "Baby & Toddler"
+    keywords: [nappies, baby wipes]
+  - name: "Pet"
+    keywords: [dry dog food, dry cat food, cat litter]
+  - name: "Home & Kitchen"
+    keywords: [air fryer, kettle, frying pan]
+  - name: "Seasonal & Occasions"
+    keywords: [christmas, easter egg, advent calendar]
